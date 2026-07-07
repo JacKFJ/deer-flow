@@ -109,3 +109,94 @@ def test_repo_nginx_pid_rejects_unowned_or_non_nginx_processes(
         repo_root=tmp_path / "deer-flow",
         deerflow_pid=deerflow_pid,
     )
+
+
+def test_wait_for_repo_ports_released_warns_when_ports_stay_busy():
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash is required to exercise serve.sh helpers")
+
+    function = _extract_shell_function("_wait_for_repo_ports_released")
+    script = f"""
+sleep() {{
+    :
+}}
+
+_is_port_listening() {{
+    [ "$1" = "2026" ]
+}}
+
+{function}
+
+_wait_for_repo_ports_released 1
+"""
+    result = subprocess.run([bash, "-c", script], check=False, capture_output=True, text=True)
+
+    assert result.returncode == 1
+    assert "ports are still busy: 2026" in result.stdout
+    assert "lsof -nP -iTCP:2026 -sTCP:LISTEN" in result.stdout
+
+
+def test_stop_all_prints_ready_message_after_ports_are_released(tmp_path):
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash is required to exercise serve.sh helpers")
+
+    stop_all = _extract_shell_function("stop_all")
+    repo_root = tmp_path / "deer-flow"
+    cleanup_script = repo_root / "scripts" / "cleanup-containers.sh"
+    cleanup_script.parent.mkdir(parents=True)
+    cleanup_script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    cleanup_script.chmod(0o755)
+
+    script = f"""
+REPO_ROOT={shlex.quote(str(repo_root))}
+
+_report_reclaimed_ports() {{
+    :
+}}
+
+_kill_repo_processes() {{
+    :
+}}
+
+_kill_repo_nginx() {{
+    :
+}}
+
+_kill_repo_port() {{
+    :
+}}
+
+_print_repo_port_status() {{
+    printf '%s\n' "  • Port status ($1): 8001=FREE, 3000=FREE, 2026=FREE"
+}}
+
+_wait_for_repo_ports_released() {{
+    [ "$1" = "15" ]
+}}
+
+nginx() {{
+    :
+}}
+
+sleep() {{
+    :
+}}
+
+{stop_all}
+
+stop_all
+"""
+    result = subprocess.run([bash, "-c", script], check=False, capture_output=True, text=True, cwd=repo_root)
+
+    assert result.returncode == 0
+    assert "Stopping all services..." in result.stdout
+    assert "Collecting current DeerFlow port status" in result.stdout
+    assert "Sending stop signals to Gateway and Next.js processes" in result.stdout
+    assert "Asking nginx to quit gracefully" in result.stdout
+    assert "Reclaiming DeerFlow service ports" in result.stdout
+    assert "Port status (before stop)" in result.stdout
+    assert "Port status (after kill attempts)" in result.stdout
+    assert "All services stopped" in result.stdout
+    assert "You can run: make dev" in result.stdout

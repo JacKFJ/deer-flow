@@ -84,6 +84,7 @@ export type AttachmentsContext = {
   add: (files: File[] | FileList) => void;
   remove: (id: string) => void;
   clear: () => void;
+  setFiles: (files: (PromptInputFilePart & { id: string })[]) => void;
   openFileDialog: () => void;
   fileInputRef: RefObject<HTMLInputElement | null>;
 };
@@ -206,6 +207,13 @@ export function PromptInputProvider({
     });
   }, []);
 
+  const setFiles = useCallback(
+    (files: (PromptInputFilePart & { id: string })[]) => {
+      setAttachmentFiles(files);
+    },
+    [],
+  );
+
   // Keep a ref to attachments for cleanup on unmount (avoids stale closure)
   const attachmentsRef = useRef(attachmentFiles);
   attachmentsRef.current = attachmentFiles;
@@ -231,10 +239,11 @@ export function PromptInputProvider({
       add,
       remove,
       clear,
+      setFiles,
       openFileDialog,
       fileInputRef,
     }),
-    [attachmentFiles, add, remove, clear, openFileDialog],
+    [attachmentFiles, add, remove, clear, setFiles, openFileDialog],
   );
 
   const __registerFileInput = useCallback(
@@ -607,6 +616,13 @@ export const PromptInput = ({
     [],
   );
 
+  const setFilesLocal = useCallback(
+    (files: (PromptInputFilePart & { id: string })[]) => {
+      setItems(files);
+    },
+    [],
+  );
+
   const add = usingProvider ? controller.attachments.add : addLocal;
   const remove = usingProvider ? controller.attachments.remove : removeLocal;
   const clear = usingProvider ? controller.attachments.clear : clearLocal;
@@ -748,10 +764,11 @@ export const PromptInput = ({
       add,
       remove,
       clear,
+      setFiles: setFilesLocal,
       openFileDialog,
       fileInputRef: inputRef,
     }),
-    [files, add, remove, clear, openFileDialog],
+    [files, add, remove, clear, setFilesLocal, openFileDialog],
   );
 
   const handleSubmit: FormEventHandler<HTMLFormElement> = (event) => {

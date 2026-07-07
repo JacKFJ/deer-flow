@@ -350,6 +350,7 @@ Proxied through nginx: `/api/langgraph/*` → Gateway LangGraph-compatible runti
 2. **MCP tools** - From enabled MCP servers (lazy initialized, cached with mtime invalidation)
 3. **Built-in tools**:
    - `present_files` - Make output files visible to user (only `/mnt/user-data/outputs`)
+   - `resolve_real_path` - Convert `/mnt/user-data/...` virtual paths to host paths in local sandbox mode
    - `ask_clarification` - Request clarification (intercepted by ClarificationMiddleware → interrupts)
    - `view_image` - Read image as base64 (added only if model supports vision)
    - `setup_agent` - Bootstrap-only: persist a brand-new custom agent's `SOUL.md` and `config.yaml`. Bound only when `is_bootstrap=True`.
@@ -391,6 +392,7 @@ Additional providers also live here (`brave`, `browserless`, `crawl4ai`, `ddg_se
 - **Injection**: Enabled skills listed in agent system prompt with container paths
 - **Slash activation**: `/skill-name task` loads that enabled skill's `SKILL.md` for the current model call only. The resolver rejects leading whitespace, missing separators, reserved channel commands (`/new`, `/help`, `/bootstrap`, `/status`, `/models`, `/memory`, `/goal`), disabled skills, and skills outside a custom agent's whitelist.
 - **Installation**: `POST /api/skills/install` extracts .skill ZIP archive to custom/ directory
+- **Host-path guidance**: the lead-agent prompt explicitly tells the model to call `resolve_real_path` when a user asks to convert a `/mnt/user-data/...` sandbox path into a host filesystem path, instead of guessing from prose
 
 #### Request-Scoped Secrets (`required-secrets`)
 

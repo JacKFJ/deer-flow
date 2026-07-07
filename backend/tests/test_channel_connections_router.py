@@ -263,6 +263,142 @@ def test_get_providers_reports_unconfigured_when_runtime_channel_is_missing(tmp_
     anyio.run(repo.close)
 
 
+def test_get_providers_treats_scanned_wechat_auth_as_configured(tmp_path):
+    import anyio
+    import json
+
+    repo = anyio.run(_make_repo, tmp_path)
+    state_dir = tmp_path / "wechat-state"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "wechat-auth.json").write_text(
+        json.dumps({"status": "confirmed", "bot_token": "scanned-token"}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    app = _make_app(
+        _enabled_connections_config(),
+        repo,
+        {
+            "wechat": {
+                "enabled": True,
+                "qrcode_login_enabled": True,
+                "state_dir": str(state_dir),
+            }
+        },
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/api/channels/providers")
+
+    assert response.status_code == 200
+    by_provider = {item["provider"]: item for item in response.json()["providers"]}
+    assert by_provider["wechat"]["configured"] is True
+    assert by_provider["wechat"]["connectable"] is True
+    assert by_provider["wechat"]["credential_values"] == {"bot_token": "********"}
+
+    anyio.run(repo.close)
+
+
+def test_get_wechat_qrcode_state_returns_auth_state(tmp_path):
+    import anyio
+    import json
+
+    repo = anyio.run(_make_repo, tmp_path)
+    state_dir = tmp_path / "wechat-state"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "wechat-auth.json").write_text(
+        json.dumps(
+            {
+                "status": "pending",
+                "qrcode": "qr-123",
+                "qrcode_img_content": "https://example.com/qr.png",
+                "updated_at": 1234567890,
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    app = _make_app(
+        _enabled_connections_config(),
+        repo,
+        {
+            "wechat": {
+                "enabled": True,
+                "qrcode_login_enabled": True,
+                "state_dir": str(state_dir),
+            }
+        },
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/api/channels/wechat/qrcode")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "provider": "wechat",
+        "running": None,
+        "qrcode_login_enabled": True,
+        "status": "pending",
+        "qrcode": "qr-123",
+        "qrcode_img_content": "https://example.com/qr.png",
+        "updated_at": 1234567890,
+    }
+
+    anyio.run(repo.close)
+
+
+def test_get_wechat_qrcode_state_allows_non_admin_outside_production(tmp_path):
+    import anyio
+
+    repo = anyio.run(_make_repo, tmp_path)
+    app = make_authed_test_app(user_factory=_non_admin_user)
+    app.state.channel_connections_config = _enabled_connections_config()
+    app.state.channel_connection_repo = repo
+    app.state.channels_config = {
+        "wechat": {
+            "enabled": True,
+            "qrcode_login_enabled": True,
+            "state_dir": str(tmp_path / "wechat-state"),
+        }
+    }
+    app.state.channel_runtime_config_store = ChannelRuntimeConfigStore(tmp_path / "channels" / "runtime-config.json")
+    app.include_router(channel_connections.router)
+
+    with TestClient(app) as client:
+        response = client.get("/api/channels/wechat/qrcode")
+
+    assert response.status_code == 200
+    assert response.json()["provider"] == "wechat"
+
+    anyio.run(repo.close)
+
+
+def test_get_wechat_qrcode_state_requires_admin_in_production(tmp_path, monkeypatch):
+    import anyio
+
+    monkeypatch.setenv("DEER_FLOW_ENV", "production")
+    repo = anyio.run(_make_repo, tmp_path)
+    app = make_authed_test_app(user_factory=_non_admin_user)
+    app.state.channel_connections_config = _enabled_connections_config()
+    app.state.channel_connection_repo = repo
+    app.state.channels_config = {
+        "wechat": {
+            "enabled": True,
+            "qrcode_login_enabled": True,
+            "state_dir": str(tmp_path / "wechat-state"),
+        }
+    }
+    app.state.channel_runtime_config_store = ChannelRuntimeConfigStore(tmp_path / "channels" / "runtime-config.json")
+    app.include_router(channel_connections.router)
+
+    with TestClient(app) as client:
+        response = client.get("/api/channels/wechat/qrcode")
+
+    assert response.status_code == 403
+    assert "Admin privileges" in response.json()["detail"]
+
+    anyio.run(repo.close)
+
+
 def test_get_providers_reports_configured_channel_not_running(tmp_path, monkeypatch):
     import anyio
 

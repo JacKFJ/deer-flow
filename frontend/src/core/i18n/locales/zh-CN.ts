@@ -1,4 +1,4 @@
-﻿import {
+import {
   CompassIcon,
   GraduationCapIcon,
   ImageIcon,
@@ -51,6 +51,12 @@ export const zhCN: Translations = {
     exportAsJSON: "导出为 JSON",
     exportSuccess: "对话已导出",
     regenerate: "重新生成",
+    resetSummaryContextSuccess: "当前线程的 summary 和 context 已清空",
+    resetSummaryContextError: "清空当前线程的 summary 和 context 失败",
+    contextUsageTooltip: "总占用：{total}",
+    contextUsageSummary: "summary: {summary}",
+    contextUsageDelegations: "delegations: {delegations}",
+    contextUsageSkill: "skill_context: {skill}",
   },
 
   // Home
@@ -292,6 +298,19 @@ export const zhCN: Translations = {
       "填写当前服务进程需要的配置值。这些内容不会写入 config.yaml。",
     saveAndConnect: "保存并连接",
     saveChanges: "保存修改",
+    wechatQrTitle: "扫码登录",
+    wechatQrDescription:
+      "如果还没有 bot token，可在保持 DeerFlow 运行时直接扫描这里的二维码，系统会自动轮询状态。",
+    wechatQrLoading: "正在读取二维码状态...",
+    wechatQrUnavailable: "暂时无法读取二维码状态。",
+    wechatQrNoCode:
+      "暂时还没有可用二维码。请确认已启用 channels.wechat 且打开了 qrcode_login_enabled，并保持服务运行。",
+    wechatQrPending: "二维码已生成，请使用微信 iLink 扫码。",
+    wechatQrConfirmed: "扫码已完成，WeChat 渠道已获取本地 token。关闭弹窗后可继续连接。",
+    wechatQrExpired: "二维码已失效或已取消，请稍候刷新后重新扫码。",
+    wechatQrTimeout: "等待扫码超时，请稍候刷新后重试。",
+    wechatQrDisabled: "当前未启用二维码登录。",
+    wechatQrAlt: "WeChat iLink 登录二维码",
     descriptions: {
       telegram: "通过 DeerFlow Bot 接收 Telegram 私聊消息。",
       slack: "接收 Slack 工作区消息和提及。",

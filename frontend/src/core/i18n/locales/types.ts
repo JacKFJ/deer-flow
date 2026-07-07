@@ -40,6 +40,12 @@ export interface Translations {
     exportAsJSON: string;
     exportSuccess: string;
     regenerate: string;
+    resetSummaryContextSuccess: string;
+    resetSummaryContextError: string;
+    contextUsageTooltip: string;
+    contextUsageSummary: string;
+    contextUsageDelegations: string;
+    contextUsageSkill: string;
   };
 
   home: {
@@ -233,6 +239,17 @@ export interface Translations {
     setupDescription: string;
     saveAndConnect: string;
     saveChanges: string;
+    wechatQrTitle: string;
+    wechatQrDescription: string;
+    wechatQrLoading: string;
+    wechatQrUnavailable: string;
+    wechatQrNoCode: string;
+    wechatQrPending: string;
+    wechatQrConfirmed: string;
+    wechatQrExpired: string;
+    wechatQrTimeout: string;
+    wechatQrDisabled: string;
+    wechatQrAlt: string;
     descriptions: Record<string, string>;
     connectedAs: (name: string) => string;
   };

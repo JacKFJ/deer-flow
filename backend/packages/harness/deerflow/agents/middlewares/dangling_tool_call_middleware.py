@@ -22,7 +22,7 @@ from typing import override
 from langchain.agents import AgentState
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelCallResult, ModelRequest, ModelResponse
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +125,49 @@ class DanglingToolCallMiddleware(AgentMiddleware[AgentState]):
             return "[Tool call could not be executed because its arguments were invalid.]"
         return "[Tool call was interrupted and did not return a result.]"
 
+    @staticmethod
+    def _sanitize_corrupted_ai_message(msg: AIMessage) -> AIMessage:
+        """Strip malformed tool-call metadata from a persisted AI message.
+
+        Some providers persist partially parsed tool calls into ``invalid_tool_calls``
+        while also leaving behind raw tool-call scaffolding in message content.
+        Replaying those malformed structures into a future request can make strict
+        OpenAI-compatible gateways fail during assistant-prefill parsing before the
+        current user turn is even processed.
+
+        For recovery, collapse the corrupted tool-call turn into a short assistant
+        note and remove all tool-related metadata from the model-bound transcript.
+        """
+        invalid_tool_calls = getattr(msg, "invalid_tool_calls", None) or []
+        if not invalid_tool_calls:
+            return msg
+
+        content = DanglingToolCallMiddleware._synthetic_tool_message_content(
+            {
+                "invalid": True,
+                "name": invalid_tool_calls[0].get("name") if isinstance(invalid_tool_calls[0], dict) else "unknown",
+                "error": invalid_tool_calls[0].get("error") if isinstance(invalid_tool_calls[0], dict) else None,
+            }
+        )
+
+        additional_kwargs = dict(getattr(msg, "additional_kwargs", {}) or {})
+        additional_kwargs.pop("tool_calls", None)
+        additional_kwargs.pop("function_call", None)
+
+        response_metadata = dict(getattr(msg, "response_metadata", {}) or {})
+        if response_metadata.get("finish_reason") in {"tool_calls", "function_call"}:
+            response_metadata["finish_reason"] = "stop"
+
+        return msg.model_copy(
+            update={
+                "content": content,
+                "tool_calls": [],
+                "invalid_tool_calls": [],
+                "additional_kwargs": additional_kwargs,
+                "response_metadata": response_metadata,
+            }
+        )
+
     def _build_patched_messages(self, messages: list) -> list | None:
         """Return messages with tool results grouped after their tool-call AIMessage.
 
@@ -136,9 +179,25 @@ class DanglingToolCallMiddleware(AgentMiddleware[AgentState]):
             if isinstance(msg, ToolMessage):
                 tool_messages_by_id[msg.tool_call_id].append(msg)
 
+        sanitized_messages_by_index: dict[int, AIMessage] = {}
+        corrupted_tool_call_ids: set[str] = set()
+        for index, msg in enumerate(messages):
+            if getattr(msg, "type", None) != "ai":
+                continue
+            invalid_tool_calls = getattr(msg, "invalid_tool_calls", None) or []
+            if not invalid_tool_calls:
+                continue
+            sanitized_messages_by_index[index] = self._sanitize_corrupted_ai_message(msg)
+            for tc in self._message_tool_calls(msg):
+                tc_id = tc.get("id")
+                if tc_id:
+                    corrupted_tool_call_ids.add(tc_id)
+
         tool_call_ids: set[str] = set()
         for msg in messages:
             if getattr(msg, "type", None) != "ai":
+                continue
+            if getattr(msg, "invalid_tool_calls", None):
                 continue
             for tc in self._message_tool_calls(msg):
                 tc_id = tc.get("id")
@@ -147,12 +206,22 @@ class DanglingToolCallMiddleware(AgentMiddleware[AgentState]):
 
         patched: list = []
         patch_count = 0
-        for msg in messages:
-            if isinstance(msg, ToolMessage) and msg.tool_call_id in tool_call_ids:
+        sanitized_count = 0
+        for index, msg in enumerate(messages):
+            if isinstance(msg, ToolMessage) and (
+                msg.tool_call_id in tool_call_ids or msg.tool_call_id in corrupted_tool_call_ids
+            ):
                 continue
 
-            patched.append(msg)
+            replacement = sanitized_messages_by_index.get(index)
+            if replacement is not None:
+                patched.append(replacement)
+                sanitized_count += 1
+            else:
+                patched.append(msg)
             if getattr(msg, "type", None) != "ai":
+                continue
+            if replacement is not None:
                 continue
 
             for tc in self._message_tool_calls(msg):
@@ -180,6 +249,8 @@ class DanglingToolCallMiddleware(AgentMiddleware[AgentState]):
 
         if patch_count:
             logger.warning(f"Injecting {patch_count} placeholder ToolMessage(s) for dangling tool calls")
+        if sanitized_count:
+            logger.warning("Sanitized %s corrupted AI message(s) with invalid tool calls before model replay", sanitized_count)
         return patched
 
     @override

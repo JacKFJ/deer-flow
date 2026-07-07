@@ -197,6 +197,80 @@ _is_port_listening() {
     return 1
 }
 
+_print_repo_port_status() {
+    local label=${1:-current}
+    local port
+    local status_line=""
+
+    for port in 8001 3000 2026; do
+        if _is_port_listening "$port"; then
+            status_line="${status_line:+$status_line, }$port=LISTENING"
+        else
+            status_line="${status_line:+$status_line, }$port=FREE"
+        fi
+    done
+
+    echo "  • Port status ($label): $status_line"
+}
+
+_now_epoch_seconds() {
+    local python_bin
+
+    if [ -n "${EPOCHREALTIME:-}" ]; then
+        printf '%s\n' "$EPOCHREALTIME"
+        return 0
+    fi
+
+    if python_bin="$(_pick_python)"; then
+        "$python_bin" -c 'import time; print(f"{time.time():.6f}")'
+        return 0
+    fi
+
+    date +%s
+}
+
+_format_elapsed_seconds() {
+    local started_at=$1
+    local finished_at=$2
+
+    awk -v start="$started_at" -v end="$finished_at" 'BEGIN { elapsed=end-start; if (elapsed < 0) elapsed=0; printf "%.1f", elapsed }'
+}
+
+_wait_for_repo_ports_released() {
+    local timeout=${1:-15}
+    local elapsed=0
+    local interval=1
+    local busy_ports=""
+
+    while true; do
+        busy_ports=""
+        for port in 8001 3000 2026; do
+            if _is_port_listening "$port"; then
+                busy_ports="${busy_ports:+$busy_ports }$port"
+            fi
+        done
+
+        if [ -z "$busy_ports" ]; then
+            printf "\r  %-80s\r" ""
+            return 0
+        fi
+
+        if [ "$elapsed" -ge "$timeout" ]; then
+            printf "\r  %-80s\r" ""
+            echo "⚠ Stop finished, but ports are still busy: $busy_ports"
+            echo "  DeerFlow is not fully stopped yet. Check the remaining listeners with:"
+            for port in $busy_ports; do
+                echo "    lsof -nP -iTCP:$port -sTCP:LISTEN"
+            done
+            return 1
+        fi
+
+        printf "\r  Waiting for DeerFlow ports to be released: %s... %ds" "$busy_ports" "$elapsed"
+        sleep "$interval"
+        elapsed=$((elapsed + interval))
+    done
+}
+
 _is_repo_nginx_pid() {
     local pid=$1
     local command
@@ -248,24 +322,45 @@ _kill_repo_nginx() {
 }
 
 stop_all() {
+    local stop_started_at stop_finished_at stop_elapsed_seconds
+
+    stop_started_at="$(_now_epoch_seconds)"
     echo "Stopping all services..."
+    echo "  • Collecting current DeerFlow port status..."
     _report_reclaimed_ports
+    _print_repo_port_status "before stop"
+    echo "  • Sending stop signals to Gateway and Next.js processes..."
     _kill_repo_processes "uvicorn app.gateway.app:app"
     _kill_repo_processes "next dev"
     _kill_repo_processes "next start"
     _kill_repo_processes "next-server"
+    echo "  • Asking nginx to quit gracefully..."
     nginx -c "$REPO_ROOT/docker/nginx/nginx.local.conf" -p "$REPO_ROOT" -s quit 2>/dev/null || true
     sleep 1
+    echo "  • Force-killing any DeerFlow nginx survivors..."
     _kill_repo_nginx
     # Force-kill any survivors still holding the service ports. 2026 is included
     # so a lingering nginx (or any deer-flow process) that _kill_repo_nginx did
     # not match by name still gets reclaimed — otherwise `make dev` fails its
     # nginx port preflight.
+    echo "  • Reclaiming DeerFlow service ports (8001, 3000, 2026)..."
     _kill_repo_port 8001
     _kill_repo_port 3000
     _kill_repo_port 2026
+    echo "  • Cleaning DeerFlow sandbox containers if present..."
     ./scripts/cleanup-containers.sh deer-flow-sandbox 2>/dev/null || true
-    echo "✓ All services stopped"
+    _print_repo_port_status "after kill attempts"
+    echo "  • Waiting for ports to become fully free before allowing a new start..."
+    if _wait_for_repo_ports_released "${DEERFLOW_STOP_WAIT_TIMEOUT:-15}"; then
+        echo "✓ All services stopped"
+        echo "✓ Ports 8001, 3000, and 2026 are free. You can run: make dev"
+    else
+        echo "⚠ Stop command completed, but DeerFlow is not ready for make dev yet."
+    fi
+
+    stop_finished_at="$(_now_epoch_seconds)"
+    stop_elapsed_seconds="$(_format_elapsed_seconds "$stop_started_at" "$stop_finished_at")"
+    echo "  • Stop total time: ${stop_elapsed_seconds}s"
 }
 
 # ── Action routing ───────────────────────────────────────────────────────────

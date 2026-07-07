@@ -51,6 +51,14 @@ export const enUS: Translations = {
     exportAsJSON: "Export as JSON",
     exportSuccess: "Conversation exported",
     regenerate: "Regenerate",
+    resetSummaryContextSuccess:
+      "Cleared summary and durable context for this thread",
+    resetSummaryContextError:
+      "Failed to clear summary and durable context for this thread",
+    contextUsageTooltip: "Current summary/context uses about {total},",
+    contextUsageSummary: "summary: {summary},",
+    contextUsageDelegations: "delegations: {delegations},",
+    contextUsageSkill: "skill_context: {skill}",
   },
 
   // Home
@@ -307,6 +315,20 @@ export const enUS: Translations = {
       "Enter the values needed by this server process. They are not written to config.yaml.",
     saveAndConnect: "Save and connect",
     saveChanges: "Save changes",
+    wechatQrTitle: "QR login",
+    wechatQrDescription:
+      "If you do not have a bot token yet, keep DeerFlow running and scan this QR code. The dialog refreshes the login status automatically.",
+    wechatQrLoading: "Loading QR status...",
+    wechatQrUnavailable: "Unable to load the QR status right now.",
+    wechatQrNoCode:
+      "No QR code is available yet. Make sure channels.wechat is enabled, qrcode_login_enabled is turned on, and the service is still running.",
+    wechatQrPending: "QR code is ready. Scan it with WeChat iLink.",
+    wechatQrConfirmed:
+      "Scan completed. The WeChat channel has obtained a local token. Close this dialog and continue connecting.",
+    wechatQrExpired: "The QR code expired or was cancelled. Refresh and scan again.",
+    wechatQrTimeout: "Timed out waiting for the scan. Refresh and try again.",
+    wechatQrDisabled: "QR login is currently disabled.",
+    wechatQrAlt: "WeChat iLink login QR code",
     descriptions: {
       telegram: "Telegram direct messages through your DeerFlow bot.",
       slack: "Slack workspace messages and mentions.",

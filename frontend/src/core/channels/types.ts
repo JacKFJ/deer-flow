@@ -51,3 +51,13 @@ export interface ChannelConnectResponse {
   instruction: string;
   expires_in: number;
 }
+
+export interface WechatQrState {
+  provider: "wechat";
+  running?: boolean | null;
+  qrcode_login_enabled: boolean;
+  status: string;
+  qrcode?: string | null;
+  qrcode_img_content?: string | null;
+  updated_at?: number | null;
+}

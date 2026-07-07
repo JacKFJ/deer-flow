@@ -16,6 +16,7 @@ import {
 import { useSearchParams } from "next/navigation";
 import {
   useCallback,
+  type ChangeEvent,
   useEffect,
   useMemo,
   useRef,
@@ -67,6 +68,11 @@ import { useModels } from "@/core/models/hooks";
 import { useSkills } from "@/core/skills/hooks";
 import { useSuggestionsConfig } from "@/core/suggestions/hooks";
 import type { AgentThreadContext, GoalState } from "@/core/threads";
+import {
+  getThreadDraftAttachments,
+  saveThreadDraftAttachments,
+} from "@/core/threads/attachment-drafts";
+import { getThreadDraft, saveThreadDraft } from "@/core/threads/drafts";
 import { textOfMessage } from "@/core/threads/utils";
 import {
   formatUploadSize,
@@ -194,6 +200,8 @@ export function InputBox({
   const goalRequestStateRef = useRef(createGoalRequestState());
   const promptHistoryIndexRef = useRef<number | null>(null);
   const promptHistoryDraftRef = useRef("");
+  const loadedDraftThreadIdRef = useRef<string | null>(null);
+  const loadedAttachmentDraftThreadIdRef = useRef<string | null>(null);
 
   const [followups, setFollowups] = useState<string[]>([]);
   const { data: suggestionsConfig } = useSuggestionsConfig();
@@ -500,6 +508,7 @@ export function InputBox({
           toast.success(t.inputBox.goalSet);
           onGoalChange?.(goal);
         }
+        saveThreadDraft(threadId, "");
         textInput.setInput("");
         return true;
       } catch (error) {
@@ -556,6 +565,7 @@ export function InputBox({
       }
       promptHistoryIndexRef.current = null;
       promptHistoryDraftRef.current = "";
+      saveThreadDraft(threadId, "");
       setFollowups([]);
       setFollowupsHidden(false);
       setFollowupsLoading(false);
@@ -588,6 +598,7 @@ export function InputBox({
       resolvedModelName,
       selectedModel?.supports_thinking,
       t.inputBox.suggestionPlaceholderRequired,
+      threadId,
       uploadLimits,
     ],
   );
@@ -648,11 +659,12 @@ export function InputBox({
         setConfirmOpen(true);
         return;
       }
+      saveThreadDraft(threadId, suggestion);
       textInput.setInput(suggestion);
       setFollowupsHidden(true);
       setTimeout(() => requestFormSubmit(), 0);
     },
-    [requestFormSubmit, status, textInput],
+    [requestFormSubmit, status, textInput, threadId],
   );
 
   const confirmReplaceAndSend = useCallback(() => {
@@ -660,12 +672,13 @@ export function InputBox({
       setConfirmOpen(false);
       return;
     }
+    saveThreadDraft(threadId, pendingSuggestion);
     textInput.setInput(pendingSuggestion);
     setFollowupsHidden(true);
     setConfirmOpen(false);
     setPendingSuggestion(null);
     setTimeout(() => requestFormSubmit(), 0);
-  }, [pendingSuggestion, requestFormSubmit, textInput]);
+  }, [pendingSuggestion, requestFormSubmit, textInput, threadId]);
 
   const confirmAppendAndSend = useCallback(() => {
     if (!pendingSuggestion) {
@@ -676,12 +689,13 @@ export function InputBox({
     const next = current
       ? `${current}\n${pendingSuggestion}`
       : pendingSuggestion;
+    saveThreadDraft(threadId, next);
     textInput.setInput(next);
     setFollowupsHidden(true);
     setConfirmOpen(false);
     setPendingSuggestion(null);
     setTimeout(() => requestFormSubmit(), 0);
-  }, [pendingSuggestion, requestFormSubmit, textInput]);
+  }, [pendingSuggestion, requestFormSubmit, textInput, threadId]);
 
   const slashSkillQuery = useMemo(
     () => getLeadingSlashSkillQuery(textInput.value ?? ""),
@@ -712,6 +726,7 @@ export function InputBox({
   const applySkillSuggestion = useCallback(
     (suggestion: SlashSuggestion) => {
       const nextValue = `/${suggestion.name} `;
+      saveThreadDraft(threadId, nextValue);
       textInput.setInput(nextValue);
       setDismissedSkillSuggestionValue(nextValue);
       requestAnimationFrame(() => {
@@ -723,7 +738,7 @@ export function InputBox({
         textarea.setSelectionRange(nextValue.length, nextValue.length);
       });
     },
-    [textInput],
+    [textInput, threadId],
   );
 
   const handleSkillSuggestionKeyDown = useCallback(
@@ -777,6 +792,7 @@ export function InputBox({
 
   const setPromptHistoryValue = useCallback(
     (value: string) => {
+      saveThreadDraft(threadId, value);
       textInput.setInput(value);
       requestAnimationFrame(() => {
         const textarea = textareaRef.current;
@@ -787,7 +803,7 @@ export function InputBox({
         textarea.setSelectionRange(value.length, value.length);
       });
     },
-    [textInput],
+    [textInput, threadId],
   );
 
   const handlePromptHistoryKeyDown = useCallback(
@@ -855,10 +871,41 @@ export function InputBox({
     [handlePromptHistoryKeyDown, handleSkillSuggestionKeyDown],
   );
 
-  const handlePromptTextareaChange = useCallback(() => {
-    promptHistoryIndexRef.current = null;
-    promptHistoryDraftRef.current = "";
-  }, []);
+  useEffect(() => {
+    if (loadedDraftThreadIdRef.current === threadId) {
+      return;
+    }
+    loadedDraftThreadIdRef.current = threadId;
+    textInput.setInput(getThreadDraft(threadId) ?? initialValue ?? "");
+  }, [initialValue, textInput, threadId]);
+
+  useEffect(() => {
+    const previousThreadId = loadedAttachmentDraftThreadIdRef.current;
+    if (previousThreadId && previousThreadId !== threadId) {
+      saveThreadDraftAttachments(previousThreadId, attachmentParts);
+    }
+    if (previousThreadId === threadId) {
+      return;
+    }
+    loadedAttachmentDraftThreadIdRef.current = threadId;
+    attachments.setFiles(getThreadDraftAttachments(threadId));
+  }, [attachmentParts, attachments, threadId]);
+
+  useEffect(() => {
+    if (loadedAttachmentDraftThreadIdRef.current !== threadId) {
+      return;
+    }
+    saveThreadDraftAttachments(threadId, attachmentParts);
+  }, [attachmentParts, threadId]);
+
+  const handlePromptTextareaChange = useCallback(
+    (event: ChangeEvent<HTMLTextAreaElement>) => {
+      promptHistoryIndexRef.current = null;
+      promptHistoryDraftRef.current = "";
+      saveThreadDraft(threadId, event.currentTarget.value);
+    },
+    [threadId],
+  );
 
   const showFollowups =
     !disabled &&
@@ -1449,7 +1496,7 @@ export function InputBox({
         searchParams.get("mode") !== "skill" &&
         !showSkillSuggestions && (
           <div className="flex items-center justify-center pt-2">
-            <SuggestionList textareaRef={textareaRef} />
+            <SuggestionList textareaRef={textareaRef} threadId={threadId} />
           </div>
         )}
 
@@ -1480,14 +1527,17 @@ export function InputBox({
 
 function SuggestionList({
   textareaRef,
+  threadId,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
+  threadId: string;
 }) {
   const { t } = useI18n();
   const { textInput } = usePromptInputController();
   const handleSuggestionClick = useCallback(
     (prompt: string | undefined) => {
       if (!prompt) return;
+      saveThreadDraft(threadId, prompt);
       textInput.setInput(prompt);
       requestAnimationFrame(() => {
         const textarea = textareaRef.current;
@@ -1498,7 +1548,7 @@ function SuggestionList({
         }
       });
     },
-    [textareaRef, textInput],
+    [textareaRef, textInput, threadId],
   );
   return (
     <Suggestions className="min-h-16 w-full max-w-full justify-center px-4 sm:w-fit sm:px-0">

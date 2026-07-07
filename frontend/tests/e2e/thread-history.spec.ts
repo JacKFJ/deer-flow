@@ -53,6 +53,130 @@ test.describe("Thread history", () => {
     await expect(page).toHaveURL(new RegExp(MOCK_THREAD_ID));
   });
 
+  test("switching threads preserves each thread draft", async ({ page }) => {
+    mockLangGraphAPI(page, {
+      threads: [
+        {
+          thread_id: MOCK_THREAD_ID,
+          title: "First conversation",
+          updated_at: "2025-06-01T12:00:00Z",
+          messages: [
+            {
+              type: "ai",
+              id: "msg-ai-thread-1",
+              content: "Response in thread First conversation",
+            },
+          ],
+        },
+        {
+          thread_id: MOCK_THREAD_ID_2,
+          title: "Second conversation",
+          updated_at: "2025-06-02T12:00:00Z",
+          messages: [
+            {
+              type: "ai",
+              id: "msg-ai-thread-2",
+              content: "Response in thread Second conversation",
+            },
+          ],
+        },
+      ],
+    });
+
+    await page.goto(`/workspace/chats/${MOCK_THREAD_ID}`);
+    await expect(
+      page.getByText("Response in thread First conversation"),
+    ).toBeVisible({ timeout: 15_000 });
+
+    const textarea = page.locator("textarea[name='message']");
+    await textarea.fill("draft for the first thread");
+
+    await page.getByText("Second conversation").click();
+    await page.waitForURL(`**/workspace/chats/${MOCK_THREAD_ID_2}`);
+    await expect(
+      page.getByText("Response in thread Second conversation"),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(textarea).toHaveValue("");
+
+    await textarea.fill("draft for the second thread");
+
+    await page.getByText("First conversation").click();
+    await page.waitForURL(`**/workspace/chats/${MOCK_THREAD_ID}`);
+    await expect(textarea).toHaveValue("draft for the first thread");
+
+    await page.getByText("Second conversation").click();
+    await page.waitForURL(`**/workspace/chats/${MOCK_THREAD_ID_2}`);
+    await expect(textarea).toHaveValue("draft for the second thread");
+  });
+
+  test("switching threads preserves each thread attachments", async ({
+    page,
+  }) => {
+    mockLangGraphAPI(page, {
+      threads: [
+        {
+          thread_id: MOCK_THREAD_ID,
+          title: "First conversation",
+          updated_at: "2025-06-01T12:00:00Z",
+          messages: [
+            {
+              type: "ai",
+              id: "msg-ai-thread-1",
+              content: "Response in thread First conversation",
+            },
+          ],
+        },
+        {
+          thread_id: MOCK_THREAD_ID_2,
+          title: "Second conversation",
+          updated_at: "2025-06-02T12:00:00Z",
+          messages: [
+            {
+              type: "ai",
+              id: "msg-ai-thread-2",
+              content: "Response in thread Second conversation",
+            },
+          ],
+        },
+      ],
+    });
+
+    await page.goto(`/workspace/chats/${MOCK_THREAD_ID}`);
+    await expect(
+      page.getByText("Response in thread First conversation"),
+    ).toBeVisible({ timeout: 15_000 });
+
+    await page.getByLabel("Upload files").setInputFiles({
+      name: "first-thread-notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("first thread attachment"),
+    });
+    await expect(page.getByText("first-thread-notes.txt")).toBeVisible();
+
+    await page.getByText("Second conversation").click();
+    await page.waitForURL(`**/workspace/chats/${MOCK_THREAD_ID_2}`);
+    await expect(
+      page.getByText("Response in thread Second conversation"),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("first-thread-notes.txt")).toHaveCount(0);
+
+    await page.getByLabel("Upload files").setInputFiles({
+      name: "second-thread-todo.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("second thread attachment"),
+    });
+    await expect(page.getByText("second-thread-todo.txt")).toBeVisible();
+
+    await page.getByText("First conversation").click();
+    await page.waitForURL(`**/workspace/chats/${MOCK_THREAD_ID}`);
+    await expect(page.getByText("first-thread-notes.txt")).toBeVisible();
+    await expect(page.getByText("second-thread-todo.txt")).toHaveCount(0);
+
+    await page.getByText("Second conversation").click();
+    await page.waitForURL(`**/workspace/chats/${MOCK_THREAD_ID_2}`);
+    await expect(page.getByText("second-thread-todo.txt")).toBeVisible();
+  });
+
   test("clicking blank space in a sidebar thread row navigates to it", async ({
     page,
   }) => {

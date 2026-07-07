@@ -18,6 +18,7 @@ import {
   MessageList,
   MESSAGE_LIST_DEFAULT_PADDING_BOTTOM,
 } from "@/components/workspace/messages";
+import { ResetSummaryContextTrigger } from "@/components/workspace/reset-summary-context-trigger";
 import { ThreadContext } from "@/components/workspace/messages/context";
 import { ThreadTitle } from "@/components/workspace/thread-title";
 import { TodoList } from "@/components/workspace/todo-list";
@@ -204,6 +205,9 @@ export default function ChatPage() {
                 onPreferencesChange={(preferences) =>
                   setLocalSettings("tokenUsage", preferences)
                 }
+              />
+              <ResetSummaryContextTrigger
+                threadId={isNewThread ? undefined : threadId}
               />
               <ExportTrigger threadId={threadId} />
               <ArtifactTrigger />

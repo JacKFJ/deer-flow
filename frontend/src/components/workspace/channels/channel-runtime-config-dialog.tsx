@@ -19,10 +19,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useWechatQrState } from "@/core/channels/hooks";
 import type {
   ChannelProvider,
   ChannelRuntimeConfigValues,
 } from "@/core/channels/types";
+import { buildWechatQrImageSrc } from "@/core/channels/wechat-qr";
 import { useI18n } from "@/core/i18n/hooks";
 
 type ChannelRuntimeConfigDialogProps = {
@@ -57,9 +59,19 @@ export function ChannelRuntimeConfigDialog({
     () => provider?.credential_fields ?? [],
     [provider?.credential_fields],
   );
+  const isWechatProvider = provider?.provider === "wechat";
   const credentialValues = useMemo<ChannelRuntimeConfigValues>(
     () => provider?.credential_values ?? {},
     [provider?.credential_values],
+  );
+  const {
+    data: wechatQrState,
+    isLoading: isWechatQrLoading,
+    error: wechatQrError,
+  } = useWechatQrState(open && isWechatProvider);
+  const [wechatQrImageSrc, setWechatQrImageSrc] = useState<string | null>(null);
+  const [wechatQrImageError, setWechatQrImageError] = useState<string | null>(
+    null,
   );
 
   useEffect(() => {
@@ -74,11 +86,66 @@ export function ChannelRuntimeConfigDialog({
     );
   }, [credentialValues, fields, open, provider]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    async function resolveQrImage() {
+      const source = wechatQrState?.qrcode_img_content;
+      if (!source) {
+        setWechatQrImageSrc(null);
+        setWechatQrImageError(null);
+        return;
+      }
+
+      try {
+        const imageSrc = await buildWechatQrImageSrc(source);
+        if (!cancelled) {
+          setWechatQrImageSrc(imageSrc);
+          setWechatQrImageError(null);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setWechatQrImageSrc(null);
+          setWechatQrImageError(
+            error instanceof Error
+              ? error.message
+              : t.channels.wechatQrUnavailable,
+          );
+        }
+      }
+    }
+
+    void resolveQrImage();
+    return () => {
+      cancelled = true;
+    };
+  }, [t.channels.wechatQrUnavailable, wechatQrState?.qrcode_img_content]);
+
   if (!provider) {
     return null;
   }
 
   const isEditing = provider.configured;
+  const wechatQrStatusMessage = (() => {
+    switch (wechatQrState?.status) {
+      case "pending":
+        return t.channels.wechatQrPending;
+      case "confirmed":
+        return t.channels.wechatQrConfirmed;
+      case "expired":
+      case "canceled":
+      case "cancelled":
+      case "invalid":
+      case "failed":
+        return t.channels.wechatQrExpired;
+      case "timeout":
+        return t.channels.wechatQrTimeout;
+      case "disabled":
+        return t.channels.wechatQrDisabled;
+      default:
+        return t.channels.wechatQrNoCode;
+    }
+  })();
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -99,6 +166,52 @@ export function ChannelRuntimeConfigDialog({
           </DialogHeader>
 
           <div className="space-y-3">
+            {isWechatProvider ? (
+              <div className="space-y-3 rounded-lg border p-3">
+                <div className="space-y-1">
+                  <div className="text-sm font-medium">
+                    {t.channels.wechatQrTitle}
+                  </div>
+                  <p className="text-muted-foreground text-xs">
+                    {t.channels.wechatQrDescription}
+                  </p>
+                </div>
+                <div className="flex flex-col items-center gap-3 rounded-md bg-black/5 p-3">
+                  {isWechatQrLoading ? (
+                    <div className="text-muted-foreground flex items-center gap-2 text-sm">
+                      <LoaderCircleIcon className="size-4 animate-spin" />
+                      <span>{t.channels.wechatQrLoading}</span>
+                    </div>
+                  ) : wechatQrImageSrc ? (
+                    <img
+                      src={wechatQrImageSrc}
+                      alt={t.channels.wechatQrAlt}
+                      className="h-56 w-56 rounded-md bg-white object-contain p-2 shadow-sm"
+                    />
+                  ) : (
+                    <div className="text-muted-foreground text-center text-sm">
+                      {wechatQrStatusMessage}
+                    </div>
+                  )}
+                  <div className="text-center text-xs">
+                    <p className="font-medium">{wechatQrStatusMessage}</p>
+                    {wechatQrError || wechatQrImageError ? (
+                      <p className="text-destructive mt-1">
+                        {wechatQrImageError ??
+                          (wechatQrError instanceof Error
+                          ? wechatQrError.message
+                          : t.channels.wechatQrUnavailable)}
+                      </p>
+                    ) : null}
+                    {wechatQrState?.qrcode && !wechatQrImageSrc ? (
+                      <code className="mt-2 block break-all rounded bg-black/5 px-2 py-1 text-[11px]">
+                        {wechatQrState.qrcode}
+                      </code>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            ) : null}
             {fields.map((field) => {
               const inputId = `channel-${provider.provider}-${field.name}`;
               const isSecretField = field.type === "password";

@@ -107,6 +107,7 @@ def test_apply_prompt_template_includes_relative_path_guidance(monkeypatch):
 
     assert "Treat `/mnt/user-data/workspace` as your default current working directory" in prompt
     assert "`hello.txt`, `../uploads/data.csv`, and `../outputs/report.md`" in prompt
+    assert "call `resolve_real_path` instead of guessing" in prompt
 
 
 def test_apply_prompt_template_threads_explicit_app_config_without_global_config(monkeypatch):

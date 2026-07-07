@@ -713,6 +713,12 @@ This is the difference between a chatbot with tool access and an agent with an a
 └── outputs/          ← final deliverables
 ```
 
+In local development, DeerFlow also exposes a built-in `resolve_real_path`
+tool that converts `/mnt/user-data/...` virtual paths into host filesystem
+paths for the current thread. This is useful when a user wants to open a file
+directly in Finder or Terminal. In Docker or remote sandbox modes, the tool
+explains that no directly openable host path is available.
+
 ### Context Engineering
 
 **Isolated Sub-Agent Context**: Each sub-agent runs in its own isolated context. This means that the sub-agent will not be able to see the context of the main agent or other sub-agents. This is important to ensure that the sub-agent is able to focus on the task at hand and not be distracted by the context of the main agent or other sub-agents.

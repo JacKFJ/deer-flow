@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -16,7 +18,7 @@ from app.channels.runtime_config_store import (
     apply_runtime_connection_config,
     merge_runtime_channel_configs,
 )
-from app.gateway.deps import require_admin_user
+from app.gateway.deps import get_current_user_from_request, require_admin_user
 from deerflow.config.channel_connections_config import ChannelConnectionsConfig
 from deerflow.persistence.channel_connections import ChannelConnectionRepository
 from deerflow.persistence.engine import get_session_factory
@@ -82,6 +84,16 @@ class ChannelConnectResponse(BaseModel):
 
 class ChannelRuntimeConfigRequest(BaseModel):
     values: dict[str, str] = Field(default_factory=dict)
+
+
+class WechatQrStateResponse(BaseModel):
+    provider: str = "wechat"
+    running: bool | None = None
+    qrcode_login_enabled: bool = False
+    status: str = "not_started"
+    qrcode: str | None = None
+    qrcode_img_content: str | None = None
+    updated_at: int | None = None
 
 
 _PROVIDER_META: dict[str, dict[str, str]] = {
@@ -186,7 +198,7 @@ async def _load_channels_config(request: Request, config: ChannelConnectionsConf
     return result
 
 
-def _get_repository(request: Request, config: ChannelConnectionsConfig) -> ChannelConnectionRepository:
+def _get_repository(request: Request, _config: ChannelConnectionsConfig) -> ChannelConnectionRepository:
     repo = getattr(request.app.state, "channel_connection_repo", None)
     if isinstance(repo, ChannelConnectionRepository):
         return repo
@@ -211,7 +223,12 @@ def _runtime_channel_configured(provider: str, channels_config: dict[str, Any]) 
     runtime_config = channels_config.get(provider)
     if not isinstance(runtime_config, dict) or not runtime_config.get("enabled", False):
         return False
-    return all(str(runtime_config.get(key) or "").strip() for key in _RUNTIME_REQUIREMENTS[provider])
+    if all(str(runtime_config.get(key) or "").strip() for key in _RUNTIME_REQUIREMENTS[provider]):
+        return True
+    if provider == "wechat":
+        auth_state = _load_wechat_auth_state(channels_config)
+        return bool(str(auth_state.get("bot_token") or "").strip())
+    return False
 
 
 def _runtime_unavailable_reason(provider: str) -> str:
@@ -394,7 +411,39 @@ def _credential_values(provider: str, channels_config: dict[str, Any]) -> dict[s
         if not value:
             continue
         values[field.name] = _MASKED_CREDENTIAL_VALUE if field.type == "password" else value
+    if provider == "wechat" and "bot_token" not in values:
+        auth_state = _load_wechat_auth_state(channels_config)
+        if str(auth_state.get("bot_token") or "").strip():
+            values["bot_token"] = _MASKED_CREDENTIAL_VALUE
     return values
+
+
+def _wechat_state_dir(channels_config: dict[str, Any]) -> Path | None:
+    runtime_config = channels_config.get("wechat")
+    if not isinstance(runtime_config, dict):
+        return None
+    raw_state_dir = runtime_config.get("state_dir")
+    if not isinstance(raw_state_dir, str) or not raw_state_dir.strip():
+        return None
+    return Path(raw_state_dir).expanduser()
+
+
+def _load_wechat_auth_state(channels_config: dict[str, Any]) -> dict[str, Any]:
+    state_dir = _wechat_state_dir(channels_config)
+    if state_dir is None:
+        return {}
+
+    auth_path = state_dir / "wechat-auth.json"
+    if not auth_path.exists():
+        return {}
+
+    try:
+        payload = json.loads(auth_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        logger.warning("Unable to read WeChat auth state from %s", auth_path)
+        return {}
+
+    return payload if isinstance(payload, dict) else {}
 
 
 def _provider_response(
@@ -633,6 +682,49 @@ async def connect_channel_provider(provider: str, request: Request) -> ChannelCo
         code=code,
         instruction=_connect_instruction(provider, code),
         expires_in=_STATE_TTL_SECONDS,
+    )
+
+
+@router.get("/wechat/qrcode", response_model=WechatQrStateResponse)
+async def get_wechat_qrcode_state(request: Request) -> WechatQrStateResponse:
+    from app.gateway.auth_disabled import is_explicit_production_environment
+
+    if is_explicit_production_environment():
+        await require_admin_user(request, detail=_ADMIN_REQUIRED_DETAIL)
+    else:
+        if getattr(request.state, "user", None) is None:
+            await get_current_user_from_request(request)
+
+    config = await _get_channel_connections_config(request)
+    if not config.enabled:
+        raise HTTPException(status_code=400, detail="Channel connections are disabled")
+
+    provider = "wechat"
+    provider_config = _provider_config(config, provider)
+    if not provider_config.enabled:
+        raise HTTPException(status_code=400, detail="Channel provider is not enabled")
+
+    channels_config = await _get_channels_config(request)
+    runtime_config = channels_config.get(provider)
+    if not isinstance(runtime_config, dict) or not runtime_config.get("enabled", False):
+        raise HTTPException(status_code=400, detail="WeChat channel is not enabled")
+
+    await _ensure_runtime_channel_ready_if_available(provider, channels_config)
+
+    auth_state = _load_wechat_auth_state(channels_config)
+    qrcode_login_enabled = bool(runtime_config.get("qrcode_login_enabled", False))
+    status = str(auth_state.get("status") or "").strip().lower()
+    if not status:
+        status = "not_started" if qrcode_login_enabled else "disabled"
+
+    updated_at = auth_state.get("updated_at")
+    return WechatQrStateResponse(
+        running=_runtime_channel_running(provider),
+        qrcode_login_enabled=qrcode_login_enabled,
+        status=status,
+        qrcode=str(auth_state.get("qrcode") or "").strip() or None,
+        qrcode_img_content=str(auth_state.get("qrcode_img_content") or "").strip() or None,
+        updated_at=updated_at if isinstance(updated_at, int) else None,
     )
 
 

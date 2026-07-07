@@ -9,6 +9,7 @@ import type {
   ChannelProvider,
   ChannelProvidersResponse,
   ChannelRuntimeConfigValues,
+  WechatQrState,
 } from "./types";
 
 function channelsUrl(path: string): string {
@@ -114,4 +115,15 @@ export async function disconnectChannelProvider(
     );
   }
   return response.json() as Promise<ChannelProvider>;
+}
+
+export async function getWechatQrState(): Promise<WechatQrState> {
+  const response = await fetch(channelsUrl("/wechat/qrcode"));
+  if (!response.ok) {
+    await throwChannelApiError(
+      response,
+      `Failed to load WeChat QR state: ${response.statusText}`,
+    );
+  }
+  return response.json() as Promise<WechatQrState>;
 }

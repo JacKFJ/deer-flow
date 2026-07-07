@@ -14,6 +14,7 @@ import {
   connectChannelProvider,
   disconnectChannelConnection,
   disconnectChannelProvider,
+  getWechatQrState,
   listChannelConnections,
   listChannelProviders,
 } from "@/core/channels/api";
@@ -206,6 +207,28 @@ describe("channels api", () => {
       "/backend/api/channels/slack/runtime-config",
       { method: "DELETE" },
     );
+  });
+
+  test("loads the wechat qr state", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(200, {
+        provider: "wechat",
+        running: true,
+        qrcode_login_enabled: true,
+        status: "pending",
+        qrcode: "qr-123",
+        qrcode_img_content: "https://example.com/qr.png",
+        updated_at: 1234567890,
+      }),
+    );
+
+    await expect(getWechatQrState()).resolves.toMatchObject({
+      provider: "wechat",
+      status: "pending",
+      qrcode: "qr-123",
+      qrcode_img_content: "https://example.com/qr.png",
+    });
+    expect(mockedFetch).toHaveBeenCalledWith("/backend/api/channels/wechat/qrcode");
   });
 
   test("uses backend detail for failed requests", async () => {

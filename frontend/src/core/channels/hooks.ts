@@ -6,6 +6,7 @@ import {
   connectChannelProvider,
   disconnectChannelConnection,
   disconnectChannelProvider,
+  getWechatQrState,
   listChannelConnections,
   listChannelProviders,
 } from "./api";
@@ -14,6 +15,7 @@ import type { ChannelProviderId, ChannelRuntimeConfigValues } from "./types";
 
 export const channelProviderQueryKey = ["channelProviders"] as const;
 export const channelConnectionsQueryKey = ["channelConnections"] as const;
+export const wechatQrStateQueryKey = ["wechatQrState"] as const;
 
 export function useChannelProviders() {
   const { data, isLoading, error } = useQuery({
@@ -34,6 +36,30 @@ export function useChannelConnections() {
     queryFn: () => listChannelConnections(),
   });
   return { connections: data ?? [], isLoading, error };
+}
+
+export function useWechatQrState(enabled: boolean) {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: wechatQrStateQueryKey,
+    queryFn: () => getWechatQrState(),
+    enabled,
+    refetchInterval: (currentQuery) => {
+      if (!enabled) {
+        return false;
+      }
+      const status = currentQuery.state.data?.status;
+      return status === "confirmed" ? false : 2000;
+    },
+  });
+
+  useEffect(() => {
+    if (query.data?.status === "confirmed") {
+      void queryClient.invalidateQueries({ queryKey: channelProviderQueryKey });
+    }
+  }, [query.data?.status, queryClient]);
+
+  return query;
 }
 
 export function useConnectChannelProvider() {

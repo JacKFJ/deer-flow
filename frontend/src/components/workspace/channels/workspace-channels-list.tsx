@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckIcon, LoaderCircleIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -61,6 +61,20 @@ export function WorkspaceChannelsList() {
     null,
   );
   const visibleProviders = providers.filter((provider) => provider.enabled);
+
+  useEffect(() => {
+    if (!setupProvider) {
+      return;
+    }
+    const updatedProvider = providers.find(
+      (provider) => provider.provider === setupProvider.provider,
+    );
+    if (updatedProvider) {
+      setSetupProvider(updatedProvider);
+      return;
+    }
+    setSetupProvider(null);
+  }, [providers, setupProvider]);
 
   const startConnect = (
     provider: ChannelProvider,

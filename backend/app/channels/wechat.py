@@ -576,7 +576,8 @@ class WechatChannel(Channel):
                     self._get_updates_buf = next_buf
                     self._save_state()
 
-                for raw_message in data.get("msgs", []):
+                msgs = data.get("msgs", [])
+                for raw_message in msgs:
                     await self._handle_update(raw_message)
             except asyncio.CancelledError:
                 raise
